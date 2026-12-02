@@ -394,14 +394,14 @@ node regtest.mjs start --env .env.smoke-rfq
 | -------- | ----- | ------- |
 | `REGTEST_PROFILES` | `ark,emulator` | Boots base + ark + emulator; add `nostr` via `--profile` for relay smokes |
 | `AUTOMINE_INTERVAL` | `0` | No background mining; use `node regtest.mjs mine <n>` explicitly |
-| `ARKD_SESSION_DURATION` | `30` | Longer sessions so multi-step RFQs don't hit the 10s default mid-flow |
+| `ARKD_SESSION_DURATION` | `30` seconds | Longer sessions so multi-step RFQs don't hit the 10s default mid-flow |
 | `ARKD_VTXO_TREE_EXPIRY` | `86400` | 24h VTXO lifetime in seconds mode |
 | `ARKD_UNILATERAL_EXIT_DELAY` | `8192` | Above the 512 BIP68 boundary and the 1200s intent-solver checkpoint floor |
 | `ARKD_PUBLIC_UNILATERAL_EXIT_DELAY` | `8192` | Matches the unilateral delay |
 | `ARKD_BOARDING_EXIT_DELAY` | `16384` | Comfortably above the unilateral delay |
 | `ARKD_CHECKPOINT_EXIT_DELAY` | `4096` | Above the 1200s floor the intent-solver SDK enforces |
 
-All five delay vars stay in seconds mode together — arkd refuses to start on a mixed-type set (see [Fast VTXO expiry & sweeps](#fast-vtxo-expiry--sweeps-block-denominated-locktimes)). The file uses the default host ports, so stop any other stack first.
+All five delay vars stay in seconds mode together — arkd refuses to start on a mixed-type set (see [Fast VTXO expiry & sweeps](#fast-vtxo-expiry--sweeps-block-denominated-locktimes)). The file uses the default host ports and does not set `REGTEST_PROJECT` or `REGTEST_CONTAINER_PREFIX`, so it shares the default Docker Compose project and cannot run alongside a default stack; stop any other stack first.
 
 ## Service URLs
 

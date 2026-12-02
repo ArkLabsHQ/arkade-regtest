@@ -1,33 +1,12 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 
+import { parseEnvFile } from '../lib/env.mjs';
 import { resolveProfiles } from '../lib/profiles.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
-
-function parseEnvFile(path) {
-  const out = {};
-  for (let line of readFileSync(path, 'utf8').split(/\r?\n/)) {
-    line = line.trim();
-    if (!line || line.startsWith('#')) continue;
-    if (line.startsWith('export ')) line = line.slice(7).trim();
-    const eq = line.indexOf('=');
-    if (eq === -1) continue;
-    const key = line.slice(0, eq).trim();
-    let val = line.slice(eq + 1).trim();
-    if (
-      (val.startsWith('"') && val.endsWith('"')) ||
-      (val.startsWith("'") && val.endsWith("'"))
-    ) {
-      val = val.slice(1, -1);
-    }
-    out[key] = val;
-  }
-  return out;
-}
 
 const DELAY_VARS = [
   'ARKD_VTXO_TREE_EXPIRY',
@@ -60,6 +39,11 @@ test('.env.smoke-rfq clears the intent-solver checkpoint floor', () => {
 test('.env.smoke-rfq disables the auto-miner for deterministic expiry', () => {
   const env = parseEnvFile(join(root, '.env.smoke-rfq'));
   assert.equal(env.AUTOMINE_INTERVAL, '0');
+});
+
+test('.env.smoke-rfq extends arkd sessions for multi-step RFQs', () => {
+  const env = parseEnvFile(join(root, '.env.smoke-rfq'));
+  assert.equal(env.ARKD_SESSION_DURATION, '30');
 });
 
 test('.env.smoke-rfq resolves to the ark + emulator profiles', () => {
