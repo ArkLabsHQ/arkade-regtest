@@ -265,7 +265,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: ArkLabsHQ/arkade-taxi
-          ref: 06239cd87571b8f71b2a32eae62fed38758b17a8
+          ref: 7ce3750861d870f681521417357022f707969eb4
           path: taxi-source
       - name: Build Taxi
         run: docker build -t arkade-taxi:regtest taxi-source
