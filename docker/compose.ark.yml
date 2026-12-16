@@ -263,28 +263,6 @@ services:
       - ./pricefeed:/usr/share/nginx/html:ro
       - ./pricefeed.nginx.conf:/etc/nginx/conf.d/default.conf:ro
 
-  # ── covclaimd (non-interactive claim daemon) — profile `covclaimd` ─────────
-  # Watches arkd's tx stream and sweeps preimage-gated VHTLCs through the
-  # emulator, so the `covclaimd` profile pulls in `ark` and `emulator` and is
-  # started as an overlay after the emulator is ready. Only the HTTP REST
-  # gateway (7071) is published, remapped to 7271 to avoid arkd's 7070/7071.
-  covclaimd:
-    image: ${COVCLAIMD_IMAGE:-ghcr.io/arkade-os/covclaimd:v0.0.1-rc.5}
-    container_name: ${REGTEST_CONTAINER_PREFIX:-}covclaimd
-    profiles:
-      - covclaimd
-    restart: unless-stopped
-    ports:
-      - '${COVCLAIMD_HTTP_PORT:-7271}:7071'
-    environment:
-      COVCLAIMD_ARK_URL: ${COVCLAIMD_ARK_URL:-arkd:7070}
-      COVCLAIMD_EMULATOR_URL: ${COVCLAIMD_EMULATOR_URL:-emulator:7073}
-      COVCLAIMD_SECRET_KEY: ${COVCLAIMD_SECRET_KEY:-37999628937d49cfc66e30ac17404dd4cf0414cebaf965d54e6b1b0af1cfe4b0}
-      COVCLAIMD_HTTP_PORT: '7071'
-      COVCLAIMD_GRPC_PORT: '7070'
-      COVCLAIMD_REVEAL_ENABLED: 'true'
-      COVCLAIMD_LOG_LEVEL: ${COVCLAIMD_LOG_LEVEL:-4}
-
   # ── executor (renewal + boarding daemon) — profile `executor` ────────────
   # Keeps its state in postgres's default database (arkd uses its own databases there).
   # Published on 7280 (public API) and 7281 (admin UI): arkade-explorer holds 7080.
@@ -522,10 +500,9 @@ services:
   # ArkLabsHQ/lnurl-server: SSE relay sessions for online wallets, plus
   # server-orchestrated offline receives through the intent-solver corridor
   # (`lightning:BTC -> arkade:BTC`). The `lnurl` profile pulls in `ark`,
-  # `emulator`, `covclaimd`, `intent-solver` and `nostr`, and the orchestrator
-  # starts this last: offline receive is a hard boot requirement on the
-  # solver's signed registry card (SOLVER_CARDS_FILE, generated per start)
-  # and a live covclaimd, not a runtime fallback.
+  # `emulator`, `intent-solver` and `nostr`, and the orchestrator starts this
+  # last. Offline receive requires the solver's signed registry card
+  # (SOLVER_CARDS_FILE, generated per start); lnurl-server self-claims swaps.
   #
   # No depends_on, on purpose: like intent-solver this is an overlay the
   # orchestrator brings up explicitly once its setup has run, so holding its
@@ -538,7 +515,7 @@ services:
   # up verified; live offline quotes additionally need the solver's relay
   # ingress (its `relay` mode), which this stack does not run — see README.
   lnurl-server:
-    image: ${LNURL_IMAGE:-ghcr.io/arklabshq/lnurl-server:0.6.0}
+    image: ${LNURL_IMAGE:-ghcr.io/arklabshq/lnurl-server:0.7.0}
     container_name: ${REGTEST_CONTAINER_PREFIX:-}lnurl-server
     profiles: ['lnurl']
     restart: unless-stopped
@@ -551,7 +528,6 @@ services:
       - MIN_SENDABLE=${LNURL_MIN_SENDABLE:-1000}
       - MAX_SENDABLE=${LNURL_MAX_SENDABLE:-100000000000}
       - INVOICE_TIMEOUT_MS=${LNURL_INVOICE_TIMEOUT_MS:-30000}
-      - COVCLAIMD_URL=http://covclaimd:7071
       - ARK_SERVER_URL=http://arkd:7070
       - SOLVER_CARDS_FILE=/run/config/solver-cards.json
     ports:

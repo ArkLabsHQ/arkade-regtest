@@ -157,10 +157,10 @@ jobs:
       - name: Exercise lnurl-server (relay + offline discovery)
         run: |
           set -euo pipefail
-          # /livez proves the port is bound; /readyz is 200 only once the
-          # regtest solver card yields a lightning-receive candidate — one
-          # assertion covering the generated cards file, the market IDs and
-          # the offline trio (COVCLAIMD_URL + ARK_SERVER_URL) at once.
+          # /livez proves the port is bound. In 0.7.0 solver discovery is
+          # optional to overall /readyz readiness, so assert the component
+          # explicitly to cover the generated cards file, market IDs and
+          # ARK_SERVER_URL wiring at once.
           curl -sf http://localhost:9090/livez | jq -e '.status == "live"'
           curl -sf http://localhost:9090/readyz \
             | jq -e '.status == "ready" and .components.solverDiscovery.ok == true'
