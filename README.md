@@ -82,7 +82,7 @@ Services are grouped into compose profiles so you can bring up just the tier you
 | `solver`        | solver, pricefeed                                                 | `ark`, `emulator`          |
 | `intent-solver` | intent-solver                                                     | `ark`, `emulator`, `lightning`, `nostr` |
 | `executor`      | executor                                                          | `ark`, `emulator`          |
-| `lnurl`         | lnurl-server                                                      | `ark`, `emulator`, `covclaimd`, `intent-solver`, `nostr` |
+| `lnurl`         | lnurl-server                                                      | `ark`, `emulator`, `intent-solver`, `nostr` |
 | `evm-e2e`       | anvil, evm-pricefeed, evm-init, intent-solver-evm-send, intent-solver-evm-receive | `ark`, `emulator`          |
 | `sync`          | bucket-sync, bucket-sync-initdb                                   | `base`                     |
 | `nostr`         | strfry                                                            | `base`                     |
@@ -95,7 +95,7 @@ node regtest.mjs start --profile lightning  # base + ark + lnd-peer, channel ope
 node regtest.mjs start --profile solver     # base + ark + emulator + solver
 node regtest.mjs start --profile executor   # base + ark + emulator + executor
 node regtest.mjs start --profile intent-solver   # base + ark + emulator + lightning + nostr + the swap solver
-node regtest.mjs start --profile lnurl           # ... + covclaimd + LNURL-pay/LN-address server with offline receives
+node regtest.mjs start --profile lnurl           # ... + LNURL-pay/LN-address server with offline receives
 node regtest.mjs start --profile evm-e2e    # base + ark + emulator + EVM swap solvers (Anvil + ERC20Swap)
 node regtest.mjs start --profile sync       # base + bucket sync server (no arkd)
 node regtest.mjs start --profile nostr      # base + strfry Nostr relay (no arkd)
@@ -258,12 +258,12 @@ Its Arkade wallet is derived from `INTENT_SOLVER_MNEMONIC`, fixed in `.env.defau
 The profile is **on by default**, pinned in `.env.defaults`:
 
 ```bash
-LNURL_IMAGE=ghcr.io/arklabshq/lnurl-server:0.3.3
+LNURL_IMAGE=ghcr.io/arklabshq/lnurl-server:0.7.0
 ```
 
 Clear the variable to turn the profile off. State lives in the `lnurl_datadir` volume (SQLite at `/data/lnurl.sqlite`), so sessions, addresses and accepted swaps survive `stop`/`start` and `clean` drops them with everything else.
 
-Offline discovery needs the solver's registry card, which no image ships — so `start` asks the running solver for its signed card (`card regtest`) and writes it to `docker/.lnurl-solver-cards.json` (gitignored, regenerated every start, deleted on `clean`), mounted read-only as the service's `SOLVER_CARDS_FILE`. The file keeps the solver's identity, markets and signature and only adapts the relays: the card schema admits `wss://` only while the stack's strfry terminates no TLS, so the generator emits with the scheme upgraded and writes the dialable `ws://` value both sides actually use (from `INTENT_SOLVER_RELAY_URL`). Override `LNURL_CARDS_FILE` to pin your own file; when the card cannot be obtained the file is written as `[]` and only the relay flow comes up. `/readyz` is `200` only once that card yields a lightning-receive candidate, so readiness already proves the card, the market IDs and the offline trio (`COVCLAIMD_URL`, `ARK_SERVER_URL`):
+Offline discovery needs the solver's registry card, which no image ships — so `start` asks the running solver for its signed card (`card regtest`) and writes it to `docker/.lnurl-solver-cards.json` (gitignored, regenerated every start, deleted on `clean`), mounted read-only as the service's `SOLVER_CARDS_FILE`. The file keeps the solver's identity, markets and signature and only adapts the relays: the card schema admits `wss://` only while the stack's strfry terminates no TLS, so the generator emits with the scheme upgraded and writes the dialable `ws://` value both sides actually use (from `INTENT_SOLVER_RELAY_URL`). Override `LNURL_CARDS_FILE` to pin your own file; when the card cannot be obtained the file is written as `[]` and only the relay flow comes up. lnurl-server 0.7.0 self-claims offline swaps. Its solver-discovery health check is optional to the overall `/readyz` status, so this orchestrator additionally requires `components.solverDiscovery.ok` before declaring the profile ready:
 
 ```bash
 curl -s http://localhost:9090/readyz | jq .components.solverDiscovery
