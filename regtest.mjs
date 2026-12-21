@@ -14,7 +14,7 @@
 // Profiles (and their dependencies) let you bring up a subset of the stack:
 //   ark → base,  delegate → ark,  lightning → ark,  emulator → ark,
 //   solver → ark + emulator,  intent-solver → ark + emulator + lightning + nostr,
-//   lnurl → ark + emulator + covclaimd + intent-solver + nostr,
+//   lnurl → ark + emulator + intent-solver + nostr,
 //   executor → ark + emulator,
 //   sync → base,  nostr → base. `--profile lightning` brings up base+ark+lnd-peer;
 //   `--profile sync` / `--profile nostr` skip the Ark stack entirely.
@@ -39,6 +39,7 @@ import { setupLnurl, clearLnurlCards } from './lib/setup/lnurl.mjs';
 import { createInvoice, payInvoice } from './lib/invoice.mjs';
 import { rotateSigner, setSigners, signerInfo, clearSignerState } from './lib/setup/signer.mjs';
 import { evmRpc, receiveRfqRequest, sendRfqRequest } from './lib/evm.mjs';
+import { reserveHostPorts } from './lib/ports.mjs';
 
 function parseArgs(argv) {
   const opts = { command: argv[0], env: '', clean: false, prune: false, confirm: false, cutoff: undefined, newKey: undefined, active: undefined, deprecated: undefined, profiles: [], positional: [] };
@@ -86,20 +87,6 @@ async function startEmulator() {
   await waitForOrFail('emulator /v1/info', () => httpOk(`http://localhost:${port}/v1/info`));
   const { json } = await fetchJson(`http://localhost:${port}/v1/info`);
   log(`Emulator up at http://localhost:${port} (signerPubkey: ${json?.signerPubkey || '?'})`);
-}
-
-async function startCovclaimd() {
-  if (!env('COVCLAIMD_IMAGE')) {
-    log('covclaimd disabled (COVCLAIMD_IMAGE empty), skipping...');
-    return;
-  }
-  const port = env('COVCLAIMD_HTTP_PORT', '7271');
-  log(`Starting covclaimd overlay (${env('COVCLAIMD_IMAGE')})...`);
-  composeUp(['covclaimd'], { profiles: ['covclaimd'] });
-  await waitForOrFail('covclaimd pubkey', () =>
-    httpOk(`http://localhost:${port}/v1/preimage/covclaimd-pubkey`),
-  );
-  log(`covclaimd up at http://localhost:${port} (reveal enabled)`);
 }
 
 // The swap solver, started last of the app tiers: its Lightning side is the
@@ -306,9 +293,6 @@ function banner(active) {
   if (active.has('executor')) {
     lines.push(`  Executor        http://localhost:${env('EXECUTOR_HTTP_PORT', '7280')}  (admin :${env('EXECUTOR_ADMIN_PORT', '7281')})`);
   }
-  if (active.has('covclaimd')) {
-    lines.push(`  covclaimd       http://localhost:${env('COVCLAIMD_HTTP_PORT', '7271')}`);
-  }
   if (active.has('solver')) {
     lines.push(`  Solver HTTP     http://localhost:${env('SOLVER_HTTP_PORT', '7091')}`);
     lines.push(`  Solver gRPC     localhost:${env('SOLVER_GRPC_PORT', '7090')}`);
@@ -354,19 +338,13 @@ async function start(opts) {
   const requested = opts.profiles.length ? opts.profiles : fromEnv.length ? fromEnv : DEFAULT_PROFILES;
   const active = new Set(resolveProfiles(requested));
 
-  // Emulator opt-out: clearing EMULATOR_IMAGE disables it — and the solver,
-  // covclaimd and executor, which require the emulator.
+  // Emulator opt-out: clearing EMULATOR_IMAGE disables it and the services
+  // that require the emulator.
   if (!env('EMULATOR_IMAGE')) {
     if (active.delete('emulator')) log('Emulator disabled (EMULATOR_IMAGE empty)');
     if (active.delete('solver')) warn('Solver needs the emulator; skipping it (EMULATOR_IMAGE is empty)');
-    if (active.delete('covclaimd')) warn('covclaimd needs the emulator; skipping it (EMULATOR_IMAGE is empty)');
     if (active.delete('executor')) warn('executor needs the emulator; skipping it (EMULATOR_IMAGE is empty)');
     if (active.delete('intent-solver')) warn('intent-solver needs the emulator; skipping it (EMULATOR_IMAGE is empty)');
-  }
-
-  // covclaimd opt-out: clearing COVCLAIMD_IMAGE disables it independently.
-  if (!env('COVCLAIMD_IMAGE') && active.delete('covclaimd')) {
-    log('covclaimd disabled (COVCLAIMD_IMAGE empty)');
   }
 
   // intent-solver opt-out: same idiom, but empty is the DEFAULT here — the
@@ -380,11 +358,10 @@ async function start(opts) {
   if (!env('LNURL_IMAGE') && active.delete('lnurl')) {
     log('lnurl-server disabled (LNURL_IMAGE empty; set it to enable the profile)');
   }
-  // The offline trio is the point of the profile: without covclaimd or the
-  // solver the service would boot into a relay-only mode nothing asked for,
-  // so it follows its dependencies down rather than starting degraded.
-  if ((!active.has('covclaimd') || !active.has('intent-solver')) && active.delete('lnurl')) {
-    warn('lnurl-server needs covclaimd + intent-solver; skipping it (a dependency is disabled)');
+  // Offline receives are the point of the profile. lnurl-server self-claims
+  // swaps from 0.7.0 onward, but still needs the intent-solver and its card.
+  if (!active.has('intent-solver') && active.delete('lnurl')) {
+    warn('lnurl-server needs intent-solver; skipping it (a dependency is disabled)');
   }
 
   const profiles = [...active];
@@ -410,6 +387,9 @@ async function start(opts) {
   // fulcrum, mempool, postgres) FIRST, settle the chain + explorer, and only
   // THEN start the app layer (ark, lightning, ...) against a healthy base.
   const phased = active.has('base') && active.size > 1;
+
+  // Before compose publishes anything, so no outbound socket can take a host port first.
+  reserveHostPorts();
 
   const firstWave = composeUp([], { profiles: phased ? ['base'] : waveProfiles });
   if (firstWave.code !== 0) fail('docker compose up failed');
@@ -442,7 +422,6 @@ async function start(opts) {
   if (active.has('lightning')) await setupLightning();
   if (active.has('emulator')) await startEmulator();
   if (active.has('taxi')) await setupTaxi();
-  if (active.has('covclaimd')) await startCovclaimd();
   // started in the wave above, it restarts until arkd and the emulator answer
   if (active.has('executor')) {
     await waitForOrFail('executor /v1/info', () => httpOk(`http://localhost:${env('EXECUTOR_HTTP_PORT', '7280')}/v1/info`), { attempts: 60 });
