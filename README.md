@@ -514,6 +514,8 @@ and OpenSSL. Run one fixture at a time per working directory.
 - `run({ env, runCommand, root, namespace })` runs after the relay is connected.
   Use `runCommand(label, executable, args, options)` to inherit the fixture
   environment and capture redacted logs under `.local-tests/native-evidence/`.
+- Both callbacks can register cleanup with `onCleanup(fn)`. The fixture runs
+  these hooks in reverse order on success, failure and termination signals.
 - The fixture tears down its Compose project and temporary files on exit.
   Call `cleanupTaxiRfq()` from the same directory after an interrupted run.
   Keep private files under `.local-tests/` out of source control and artifacts.
