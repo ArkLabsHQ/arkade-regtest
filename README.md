@@ -498,3 +498,22 @@ Set `TAXI_IMAGE` in your shell or override file to use another locally built or 
 The public API is `http://localhost:8080`, and the admin console/API is `http://localhost:8081`; both bind only to loopback. Override `TAXI_HTTP_PORT` and `TAXI_ADMIN_PORT` alongside the existing host port settings to isolate simultaneous stacks. The configured operator key is public and only for regtest.
 
 `stop` and subsequent `start` preserve Taxi's database, operator policy and funding. Startup bootstraps policy only when no policy edits exist, and leaves an intentionally paused service paused. `clean` removes the selected project's Taxi volume along with its other volumes. Clients/tests fund their own wallets with `node regtest.mjs ark send --to <address> --amount <sats> --password secret` and use the real public Taxi API for payment/claim scenarios; no separate stack runner is required. Taxi uses internal Docker provider URLs and advertises their host-facing ports to browser and host clients.
+
+#### Isolated Taxi RFQ tests
+
+For a temporary, funded market, import `withTaxiRfq` from `lib/taxi-rfq.mjs` in
+a Node 24 process with `--experimental-eventsource`. Supply `solverRoot` (a built
+intent-solver checkout) and `taxiRoot` (a Taxi Docker build context). The fixture
+uses the Taxi profile above and adds an emulator for the solver, a local TLS
+relay, a price feed and a zero-decimal ARFQ asset. It requires Docker Compose
+and OpenSSL. Run one fixture at a time per working directory.
+
+- `prepare({ env, rawCard, discoveryPubkey, solverAddress })` receives the funded
+  market and signed card before the solver starts. Consumers validate the card
+  and install any application-specific registries here.
+- `run({ env, runCommand, root, namespace })` runs after the relay is connected.
+  Use `runCommand(label, executable, args, options)` to inherit the fixture
+  environment and capture redacted logs under `.local-tests/native-evidence/`.
+- The fixture tears down its Compose project and temporary files on exit.
+  Call `cleanupTaxiRfq()` from the same directory after an interrupted run.
+  Keep private files under `.local-tests/` out of source control and artifacts.
