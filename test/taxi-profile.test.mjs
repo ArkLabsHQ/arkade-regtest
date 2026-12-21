@@ -38,7 +38,7 @@ test('rendered Taxi stack runs pinned arkd without an emulator, isolates listene
 
 test('isolated RFQ runs bind arkd locally and keep the real Esplora backend', () => {
   const services = render({
-    ARKD_BIND_HOST: '127.0.0.1', ARKD_PORT: '27070',
+    ARKD_BIND_HOST: '127.0.0.1', ARKD_PORT: '27070', TAXI_COVENANT_DEADLINE_SECONDS: '14400',
     TAXI_PUBLIC_ARKD_URL: 'http://127.0.0.1:27070', MEMPOOL_DATABASE_ENABLED: 'false',
   });
   const port = services.arkd.ports.find(({ target }) => target === 7070);
@@ -46,6 +46,9 @@ test('isolated RFQ runs bind arkd locally and keep the real Esplora backend', ()
   assert.equal(port.published, '27070');
   assert.equal(services.taxi.environment.TAXI_PUBLIC_ARKD_URL, 'http://127.0.0.1:27070');
   assert.equal(services.taxi.environment.TAXI_ARKD_URL, 'http://arkd:7070');
+  const deadline = services.taxi.environment.TAXI_COVENANT_DEADLINE_SECONDS;
+  assert.equal(deadline, '14400');
+  assert.ok(Number(deadline) < Number(services.arkd.environment.ARKD_VTXO_TREE_EXPIRY));
   const api = services.mempool_api.environment;
   assert.equal(api.DATABASE_ENABLED, 'false');
   assert.equal(api.MEMPOOL_BACKEND, 'electrum');

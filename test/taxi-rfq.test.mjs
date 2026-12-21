@@ -176,6 +176,7 @@ for (const stage of ['nak-build', 'provider-images']) {
     assert.equal(env.MEMPOOL_DATABASE_ENABLED, 'false');
     assert.equal(env.TAXI_PUBLIC_ARKD_URL, `http://127.0.0.1:${env.ARKD_PORT}`);
     assert.equal(env.TAXI_FLOAT_SATS, '3000000');
+    assert.equal(env.TAXI_COVENANT_DEADLINE_SECONDS, '14400');
     assert.equal(env.TAXI_RECONCILE_INTERVAL_MS, '5000');
     assert.equal(env.TAXI_OPERATOR_MIN_RESERVE_SATS, '10000');
     assert.equal(env.EMULATOR_IMAGE, 'ghcr.io/arkade-os/emulator:v0.0.10');
