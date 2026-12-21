@@ -514,6 +514,16 @@ and OpenSSL. Run one fixture at a time per working directory.
 - `run({ env, runCommand, root, namespace })` runs after the relay is connected.
   Use `runCommand(label, executable, args, options)` to inherit the fixture
   environment and capture redacted logs under `.local-tests/native-evidence/`.
+- The fixture supplies the funded solver address, asset ID, units and fare in
+  the child environment. The optional `await proveFunding({ source, cohort })`
+  callback in `run` exercises a lost funding response, reopens the swap database
+  and checks that retries cause one submission with exact final balances. It uses
+  the consumer's installed `@arkade-os/sdk`, `@arkade-os/swap` and
+  `@arkade-os/solver-discovery`. Pass only public revision and package metadata
+  for the evidence report. Run this before advancing the isolated clock.
+- For a final reclaim test, `advanceTaxiClock(recoveryTime)` in
+  `lib/taxi-rfq-ownership.mjs` checks the active project's containers and ports,
+  sets the Bitcoin clock just beyond the deadline and mines eleven blocks.
 - Both callbacks can register cleanup with `onCleanup(fn)`. The fixture runs
   these hooks in reverse order on success, failure and termination signals.
 - The fixture tears down its Compose project and temporary files on exit.

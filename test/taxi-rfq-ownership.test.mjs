@@ -3,6 +3,7 @@ import { mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { afterEach, it, mock } from 'node:test';
+import { fundingFailure } from '../lib/taxi-rfq-funding.mjs';
 import { assertTaxiRfqOwnership } from '../lib/taxi-rfq-ownership.mjs';
 
 const directories = [];
@@ -110,3 +111,22 @@ for (const { project, ip, port } of [
     assert.equal(f.command.mock.calls.length, 1);
     assert.deepEqual((await readdir(f.root)).sort(), ['infrastructure.env', 'wallet.env']);
   });
+
+it('reports only bounded public ownership fields, never failure prose or arbitrary properties', () => {
+  const error = Object.assign(new Error('password=PRIVATE'), {
+    fundingProofScope: {
+      service: 'arkd',
+      expectedProject: 'taxi-native-a1b2c3d4',
+      observedProject: 'other',
+      expectedHostPort: '32101',
+      bindings: Array.from({ length: 20 }, () => ({ HostIp: '0.0.0.0', HostPort: '32101', privateKey: 'PRIVATE' })),
+      mnemonic: 'PRIVATE',
+    },
+  });
+  const summary = fundingFailure(error);
+  assert.equal(summary.scope.bindings.length, 8);
+  assert.equal(summary.scope.bindings[0].HostIp, '0.0.0.0');
+  assert(!JSON.stringify(summary).includes('PRIVATE'));
+  assert(!JSON.stringify(summary).includes('password'));
+  assert.equal(fundingFailure(undefined).error, 'Error');
+});
