@@ -12,14 +12,20 @@ test('Taxi is opt-in and resolves its dependencies', () => {
   assert.deepEqual(resolveProfiles(['taxi']), ['taxi', 'ark', 'base']);
 });
 
-test('rendered Taxi stack runs pinned arkd without an emulator, isolates listeners and covers renewal headroom', () => {
+function render(overrides) {
   const output = execFileSync('docker', [
     'compose', '--env-file', join(root, '.env.defaults'), '--env-file', join(root, '.env.taxi'),
     '-f', join(root, 'docker', 'compose.base.yml'), '-f', join(root, 'docker', 'compose.ark.yml'),
     ...resolveProfiles(['taxi']).flatMap((profile) => ['--profile', profile]),
     'config', '--format', 'json',
-  ], { encoding: 'utf8', env: { ...process.env, TAXI_HTTP_PORT: '28080', TAXI_ADMIN_PORT: '28081' } });
-  const { services } = JSON.parse(output);
+  ], { encoding: 'utf8', env: { ...process.env, ...overrides } });
+  return JSON.parse(output).services;
+}
+
+test('rendered Taxi stack runs pinned arkd without an emulator, isolates listeners and covers renewal headroom', () => {
+  const services = render({ TAXI_HTTP_PORT: '28080', TAXI_ADMIN_PORT: '28081' });
+  assert.equal(services.mempool_api.environment.DATABASE_ENABLED, 'true');
+  assert.equal(services.taxi.environment.TAXI_PUBLIC_ARKD_URL, 'http://localhost:7070');
   const taxi = services.taxi;
   assert.equal(services.emulator, undefined);
   assert.deepEqual(Object.keys(taxi.environment).filter((key) => key.includes('EMULATOR')), []);
@@ -28,4 +34,21 @@ test('rendered Taxi stack runs pinned arkd without an emulator, isolates listene
   }
   assert.deepEqual(taxi.ports.map(({ host_ip, published }) => [host_ip, published]), [['127.0.0.1', '28080'], ['127.0.0.1', '28081']]);
   assert.ok(Number(services.arkd.environment.ARKD_VTXO_TREE_EXPIRY) >= Number(taxi.environment.TAXI_VTXO_RENEWAL_THRESHOLD_SECONDS) + 43200);
+});
+
+test('isolated RFQ runs bind arkd locally and keep the real Esplora backend', () => {
+  const services = render({
+    ARKD_BIND_HOST: '127.0.0.1', ARKD_PORT: '27070',
+    TAXI_PUBLIC_ARKD_URL: 'http://127.0.0.1:27070', MEMPOOL_DATABASE_ENABLED: 'false',
+  });
+  const port = services.arkd.ports.find(({ target }) => target === 7070);
+  assert.equal(port.host_ip, '127.0.0.1');
+  assert.equal(port.published, '27070');
+  assert.equal(services.taxi.environment.TAXI_PUBLIC_ARKD_URL, 'http://127.0.0.1:27070');
+  assert.equal(services.taxi.environment.TAXI_ARKD_URL, 'http://arkd:7070');
+  const api = services.mempool_api.environment;
+  assert.equal(api.DATABASE_ENABLED, 'false');
+  assert.equal(api.MEMPOOL_BACKEND, 'electrum');
+  assert.equal(api.ELECTRUM_HOST, 'fulcrum');
+  assert.equal(api.CORE_RPC_HOST, 'bitcoin');
 });
