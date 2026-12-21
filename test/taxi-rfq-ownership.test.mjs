@@ -3,8 +3,8 @@ import { mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { afterEach, it, mock } from 'node:test';
-import { fundingFailure } from '../lib/taxi-rfq-funding.mjs';
-import { assertTaxiRfqOwnership } from '../lib/taxi-rfq-ownership.mjs';
+import { fundingFailure, pollFunding } from '../lib/taxi-rfq-funding.mjs';
+import { advanceTaxiClock, assertTaxiRfqOwnership } from '../lib/taxi-rfq-ownership.mjs';
 
 const directories = [];
 afterEach(async () => {
@@ -129,4 +129,21 @@ it('reports only bounded public ownership fields, never failure prose or arbitra
   assert(!JSON.stringify(summary).includes('PRIVATE'));
   assert(!JSON.stringify(summary).includes('password'));
   assert.equal(fundingFailure(undefined).error, 'Error');
+});
+
+it('rejects invalid recovery times before checking ownership', async () => {
+  const unsafe = BigInt(Number.MAX_SAFE_INTEGER) + 1n;
+  for (const value of ['', 'soon', '1.5', 1.5, NaN, 0, -1n, unsafe, String(unsafe), Number(unsafe)]) {
+    await assert.rejects(advanceTaxiClock(value), /advanceTaxiClock.*recoveryTime/);
+  }
+});
+
+it('retries transient funding reads but surfaces invalid balances immediately', async () => {
+  const transient = new Error('indexer unavailable');
+  const retryable = (error) => error === transient;
+  const read = mock.fn(async () => 50_000);
+  read.mock.mockImplementationOnce(async () => { throw transient; });
+  assert.equal(await pollFunding(read, (sats) => sats === 50_000, 'balance', retryable), 50_000);
+  assert.equal(read.mock.calls.length, 2);
+  await assert.rejects(pollFunding(async () => BigInt('invalid'), Boolean, 'ledger', retryable), SyntaxError);
 });
