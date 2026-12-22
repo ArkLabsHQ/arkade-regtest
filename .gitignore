@@ -8,3 +8,6 @@ node_modules
 
 # Solver card generated per start for lnurl-server (see lib/setup/lnurl.mjs)
 .lnurl-solver-cards.json
+
+# Private ephemeral Taxi RFQ environments
+/.local-tests/

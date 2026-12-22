@@ -230,7 +230,7 @@ services:
       ELECTRUM_PORT: '50001'
       ELECTRUM_TLS_ENABLED: 'false'
       # Database
-      DATABASE_ENABLED: 'true'
+      DATABASE_ENABLED: '${MEMPOOL_DATABASE_ENABLED:-true}'
       DATABASE_HOST: mempool_mariadb
       DATABASE_PORT: '3306'
       DATABASE_DATABASE: mempool

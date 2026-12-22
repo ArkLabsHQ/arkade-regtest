@@ -83,12 +83,13 @@ Services are grouped into compose profiles so you can bring up just the tier you
 | `intent-solver` | intent-solver                                                     | `ark`, `emulator`, `lightning`, `nostr` |
 | `executor`      | executor                                                          | `ark`, `emulator`          |
 | `lnurl`         | lnurl-server                                                      | `ark`, `emulator`, `intent-solver`, `nostr` |
+| `taxi`          | taxi (opt-in)                                                     | `ark`                      |
 | `evm-e2e`       | anvil, evm-pricefeed, evm-init, intent-solver-evm-send, intent-solver-evm-receive | `ark`, `emulator`          |
 | `sync`          | bucket-sync, bucket-sync-initdb                                   | `base`                     |
 | `nostr`         | strfry                                                            | `base`                     |
 
 ```bash
-node regtest.mjs start                      # full stack (all profiles)
+node regtest.mjs start                      # standard profiles (Taxi and evm-e2e are opt-in)
 node regtest.mjs start --profile base       # just the chain + explorer/indexer
 node regtest.mjs start --profile ark        # base + ark (incl. web wallet + explorer)
 node regtest.mjs start --profile lightning  # base + ark + lnd-peer, channel opened and balanced
@@ -482,3 +483,49 @@ No build cache step is needed — the stack is pulled Docker images only.
 - The `NIGIRI_*` variables and the `_build/` cache are gone.
 - The explorer/indexer is now Fulcrum + mempool instead of electrs + chopsticks + esplora. The Esplora REST API moved from `http://localhost:3000` (chopsticks root) to `http://localhost:3000/api` (mempool).
 - There is no auto-miner — mine explicitly (see the note above).
+
+### Taxi payments
+
+Taxi is opt-in and uses the stack's arkd and persistent Compose lifecycle, without the emulator: `.env.taxi` pins arkd v0.9.27, whose signer runs Arkade Script itself. Build the current Taxi checkout, then start with the time-based expiry and fee-free `.env.taxi` fixture:
+
+```bash
+docker build -t arkade-taxi:regtest /path/to/arkade-taxi
+node regtest.mjs start --env .env.taxi
+```
+
+Set `TAXI_IMAGE` in your shell or override file to use another locally built or published image. The image must run without an emulator (Taxi 2.0.0 or later). A fresh stack sends one `TAXI_FLOAT_SATS` payment to Taxi's runtime funding address and enables free bitcoin and asset fares. Taxi's own inventory maintenance splits that coin for parallel use; quote availability may lag funding while that transaction is indexed. The default positive reserve is one sat; override `TAXI_OPERATOR_MIN_RESERVE_SATS` for reserve scenarios.
+
+The public API is `http://localhost:8080`, and the admin console/API is `http://localhost:8081`; both bind only to loopback. Override `TAXI_HTTP_PORT` and `TAXI_ADMIN_PORT` alongside the existing host port settings to isolate simultaneous stacks. The configured operator key is public and only for regtest.
+
+`stop` and subsequent `start` preserve Taxi's database, operator policy and funding. Startup bootstraps policy only when no policy edits exist, and leaves an intentionally paused service paused. `clean` removes the selected project's Taxi volume along with its other volumes. Clients/tests fund their own wallets with `node regtest.mjs ark send --to <address> --amount <sats> --password secret` and use the real public Taxi API for payment/claim scenarios; no separate stack runner is required. Taxi uses internal Docker provider URLs and advertises their host-facing ports to browser and host clients.
+
+#### Isolated Taxi RFQ tests
+
+For a temporary, funded market, import `withTaxiRfq` from `lib/taxi-rfq.mjs` in
+a Node 24 process with `--experimental-eventsource`. Supply `solverRoot` (a built
+intent-solver checkout) and `taxiRoot` (a Taxi Docker build context). The fixture
+uses the Taxi profile above and adds an emulator for the solver, a local TLS
+relay, a price feed and a zero-decimal ARFQ asset. It requires Docker Compose
+and OpenSSL. Run one fixture at a time per working directory.
+
+- `prepare({ env, rawCard, discoveryPubkey, solverAddress })` receives the funded
+  market and signed card before the solver starts. Consumers validate the card
+  and install any application-specific registries here.
+- `run({ env, runCommand, root, namespace })` runs after the relay is connected.
+  Use `runCommand(label, executable, args, options)` to inherit the fixture
+  environment and capture redacted logs under `.local-tests/native-evidence/`.
+- The fixture supplies the funded solver address, asset ID, units and fare in
+  the child environment. The optional `await proveFunding({ source, cohort })`
+  callback in `run` exercises a lost funding response, reopens the swap database
+  and checks that retries cause one submission with exact final balances. It uses
+  the consumer's installed `@arkade-os/sdk`, `@arkade-os/swap` and
+  `@arkade-os/solver-discovery`. Pass only public revision and package metadata
+  for the evidence report. Run this before advancing the isolated clock.
+- For a final reclaim test, `advanceTaxiClock(recoveryTime)` in
+  `lib/taxi-rfq-ownership.mjs` checks the active project's containers and ports,
+  sets the Bitcoin clock just beyond the deadline and mines eleven blocks.
+- Both callbacks can register cleanup with `onCleanup(fn)`. The fixture runs
+  these hooks in reverse order on success, failure and termination signals.
+- The fixture tears down its Compose project and temporary files on exit.
+  Call `cleanupTaxiRfq()` from the same directory after an interrupted run.
+  Keep private files under `.local-tests/` out of source control and artifacts.
